@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Caption Studio — Minimal (Server-Ready)</title>
+  <style>
+    :root { --bg:#f7f7f8; --card:#fff; --text:#111; --muted:#666; --border:#e5e5e5; --accent:#111; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Inter, Arial; color:var(--text); background:linear-gradient(#fff, var(--bg)); }
+    header { position:sticky; top:0; background:#ffffffcc; backdrop-filter: blur(6px); border-bottom:1px solid var(--border); }
+    .container { max-width: 1100px; margin: 0 auto; padding: 16px; }
+    h1 { font-size: 18px; margin:0; }
+    .row { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+    @media (max-width: 900px){ .row{ grid-template-columns: 1fr; } }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:16px; box-shadow: 0 1px 0 rgba(16,24,40,.03); }
+    .card-h { padding:14px 16px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--border); }
+    .card-c { padding:16px; }
+    .muted { color:var(--muted); font-size:12px; }
+    .btn { display:inline-flex; align-items:center; gap:8px; padding:8px 12px; border-radius:12px; border:1px solid var(--border); background:#fff; cursor:pointer; font-weight:600; }
+    .btn:disabled { opacity:.6; cursor:not-allowed; }
+    .btn.primary { background: var(--accent); color:#fff; border-color: #000; }
+    .grid3 { display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:10px; }
+    .thumb { position:relative; }
+    .thumb img { width:100%; height:120px; object-fit:cover; border:1px solid var(--border); border-radius:10px; display:block; }
+    .thumb .name { margin-top:4px; font-size:11px; color:#333; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    label.checkbox { display:flex; align-items:start; gap:8px; cursor:pointer; }
+    label.checkbox input { margin-top:3px; }
+    select, input[type="text"], input[type="range"], textarea { width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:10px; background:#fff; }
+    textarea { min-height:84px; resize:vertical; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+    .actions { display:flex; gap:6px; flex-wrap:wrap; }
+    footer { color:#888; font-size:12px; padding:30px 0; text-align:center; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container" style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+      <div>
+        <h1>AI Caption Studio — Minimal (Server-Ready)</h1>
+        <div class="muted">Single-file client · optional server vision via /api/vision</div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="exportCSV">Export CSV</button>
+        <button class="btn" id="exportJSON">Export JSON</button>
+        <button class="btn primary" id="generateBtn">Generate</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" style="padding:18px 16px;">
+    <div class="row">
+      <!-- Upload & gallery -->
+      <div class="card">
+        <div class="card-h">
+          <div><strong>Upload images</strong></div>
+          <div class="actions">
+            <input type="file" id="fileInput" multiple accept="image/*" style="display:none" />
+            <button class="btn" id="addFilesBtn">Add files</button>
+            <button class="btn" id="addMockBtn">Add mock set</button>
+          </div>
+        </div>
+        <div class="card-c">
+          <div id="gallery" class="grid3"></div>
+          <div id="emptyState" class="muted" style="text-align:center; padding:26px 0;">No files yet — click “Add files” or “Add mock set”.</div>
+        </div>
+      </div>
+
+      <!-- Settings -->
+      <div class="card">
+        <div class="card-h">
+          <div><strong>Generation settings</strong></div>
+          <div class="muted">Choose mock or real vision</div>
+        </div>
+        <div class="card-c" id="settings">
+          <div style="margin-bottom:10px;">
+            <div class="muted" style="font-weight:700; margin-bottom:6px;">Languages</div>
+            <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px;">
+              <label class="checkbox"><input type="checkbox" data-lang="en" checked> English</label>
+              <label class="checkbox"><input type="checkbox" data-lang="no" checked> Norsk</label>
+              <label class="checkbox"><input type="checkbox" data-lang="de"> Deutsch</label>
+              <label class="checkbox"><input type="checkbox" data-lang="fr"> Français</label>
+              <label class="checkbox"><input type="checkbox" data-lang="sv"> Svenska</label>
+            </div>
+            <div class="muted" id="selectedLangs" style="margin-top:6px;">Selected: English, Norsk</div>
+          </div>
+
+          <div style="margin-bottom:10px;">
+            <div class="muted" style="font-weight:700; margin-bottom:6px;">Tone / Platform preset</div>
+            <select id="styleSelect">
+              <option value="airbnb">Airbnb – warm & inviting</option>
+              <option value="booking">Booking.com – concise & factual</option>
+              <option value="seo">SEO – descriptive w/ keywords</option>
+            </select>
+          </div>
+
+          <div style="margin-bottom:10px;">
+            <div class="muted" style="font-weight:700; margin-bottom:6px;">Variability</div>
+            <input type="range" id="variability" min="0" max="3" step="1" value="2" />
+            <div class="muted">Controls how much extra detail is added (0–3).</div>
+          </div>
+
+          <div style="margin-top:12px;">
+            <div class="muted" style="font-weight:700; margin-bottom:6px;">Vision mode</div>
+            <select id="visionMode">
+              <option value="fake" selected>Filename (mock) — default</option>
+              <option value="server">OpenAI Vision (server)</option>
+            </select>
+            <div class="muted" style="margin-top:4px;">Server mode needs an <code>/api/vision</code> function and an <code>OPENAI_API_KEY</code> on Vercel.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Results -->
+    <div class="card" style="margin-top:16px;">
+      <div class="card-h">
+        <div><strong>Results</strong></div>
+      </div>
+      <div class="card-c">
+        <div id="noResults" class="muted">No captions yet. Upload images and click <strong>Generate</strong>.</div>
+        <div class="tableWrap" style="overflow:auto;">
+          <table id="resultsTable" style="display:none;">
+            <thead>
+              <tr>
+                <th>Image</th>
+                <th>Filename</th>
+                <th id="thLangs">Captions</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer>© <span id="year"></span> AI Caption Studio — minimal demo.</footer>
+
+  <script>
+    // ---------- Utilities ----------
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const download = (filename, text) => {
+      const el = document.createElement('a');
+      el.setAttribute('href', 'data:text/plain;charset=utf-8,' + encodeURIComponent(text));
+      el.setAttribute('download', filename);
+      el.style.display = 'none'; document.body.appendChild(el); el.click(); document.body.removeChild(el);
+    };
+    const fileToBase64 = (file) => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result; // "data:image/jpeg;base64,...."
+        const base64 = String(dataUrl).split(',')[1] || '';
+        resolve(base64);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
+    // ---------- Mock detection (filename -> tokens) ----------
+    const fakeDetect = (fileName='') => {
+      const lower = fileName.toLowerCase();
+      if (lower.includes('sauna')) return ['sauna','wood','relax','window'];
+      if (lower.includes('breakfast')) return ['breakfast','fruit','coffee','buffet'];
+      if (lower.includes('balcony')) return ['balcony','view','seating','glass'];
+      if (lower.includes('river')) return ['river view','large window','calm','trees'];
+      if (lower.includes('suite')) return ['suite','sofa','bed','workspace'];
+      if (lower.includes('lobby')) return ['lobby','sofa','plants','lighting'];
+      if (lower.includes('terrace')) return ['terrace','outdoor seating','evening','lanterns'];
+      if (lower.includes('pool')) return ['pool','sunbeds','towels','water'];
+      if (lower.includes('room')) return ['bed','window','desk','view'];
+      return ['interior','natural light'];
+    };
+
+    // ---------- RNG helpers for deterministic variety ----------
+    const stringHash = (s) => { let h = 2166136261>>>0; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619);} return h>>>0; };
+    const mulberry32 = (a) => () => { a|=0; a=(a+0x6D2B79F5)|0; let t=Math.imul(a^(a>>>15),1|a); t^=t+Math.imul(t^(t>>>7),61|t); return ((t^(t>>>14))>>>0)/4294967296; };
+  </script>
+  <script>
+    const _mul = (a) => () => { a|=0; a=(a+0x6D2B79F5)|0; let t=Math.imul(a^(a>>>15),1|a); t^=t+Math.imul(t^(t>>>7),61|t); return ((t^(t>>>14))>>>0)/4294967296; };
+    const pick = (rng, arr) => arr[Math.floor(rng()*arr.length)];
+    const shuffle = (rng, arr) => { const a=[...arr]; for(let i=a.length-1;i>0;i--){ const j=Math.floor(rng()*(i+1)); [a[i],a[j]]=[a[j],a[i]];} return a; };
+
+    function mockCaption(style, lang, tokens, seedSalt='') {
+      const seed = stringHash([style, lang, seedSalt, ...tokens].join('|'));
+      const rng = _mul(seed);
+      const baseTokens = shuffle(rng, tokens).slice(0,4);
+      const joins = [', ', ' & ', ' · '];
+      const vibes = {
+        en: ['soft light','calm details','clean lines','natural textures','spacious feel','quiet tones'],
+        no: ['mykt lys','rolige detaljer','rene linjer','naturlige materialer','luftig følelse','dempede toner'],
+        de: ['weiches Licht','ruhige Details','klare Linien','natürliche Materialien','luftiges Gefühl','sanfte Töne'],
+        fr: ['lumière douce','détails apaisants','lignes épurées','matériaux naturels','ambiance aérée','tons doux'],
+        sv: ['mjukt ljus','lugna detaljer','rena linjer','naturliga material','luftig känsla','dämpade toner'],
+      };
+      const starts = {
+        en: ['Bright ','Serene ','Cozy ','Inviting ','Airy ','Tranquil '],
+        no: ['Lyst ','Rolig ','Lunt ','Innbydende ','Luftig ','Avslappet '],
+        de: ['Helles ','Ruhiges ','Gemütliches ','Einladendes ','Luftiges ','Entspanntes '],
+        fr: ['Lumineux ','Apaisant ','Chaleureux ','Invitant ','Aéré ','Serein '],
+        sv: ['Ljust ','Lugnt ','Mysigt ','Inbjudande ','Luftigt ','Stillat '],
+      };
+      const addOns = {
+        en: ['perfect for slow mornings','a calm base for your stay','made for unwinding','ideal after a day out'],
+        no: ['perfekt for rolige morgener','et rolig utgangspunkt for oppholdet','skapt for å lande etter dagen','ideelt etter en dag ute'],
+        de: ['ideal für ruhige Morgen','eine ruhige Basis für den Aufenthalt','zum Abschalten gemacht','ideal nach einem Tag unterwegs'],
+        fr: ['parfait pour des matins tranquilles','base sereine pour votre séjour','idéal pour se détendre','après une journée dehors'],
+        sv: ['perfekt för lugna morgnar','en lugn bas för vistelsen','gjord för att varva ner','ideal efter en dag ute'],
+      };
+      const joiner = pick(rng, joins);
+      const vibe = pick(rng, vibes[lang] || vibes.en);
+      const start = pick(rng, starts[lang] || starts.en);
+      const add = pick(rng, addOns[lang] || addOns.en);
+      const tokenStr = baseTokens.join(joiner);
+      const tAirbnb = [
+        () => `${start}${tokenStr} with ${vibe} – ${add}.`,
+        () => `${start}${tokenStr}; ${add}.`,
+        () => `${start}${tokenStr}. ${add}.`,
+      ];
+      const tBooking = [
+        () => `${tokenStr}. ${pick(rng,[
+          'Practical amenities and easy access.',
+          'Functional layout with straightforward access.',
+          'Essential comforts and convenient location.',
+        ])}`,
+        () => `${tokenStr}; ${pick(rng,['central location.','quiet zone.','near reception.'])}`,
+      ];
+      const tSEO = [
+        () => [...new Set([...baseTokens, ...(lang==='no' ? ['hotell','overnatting'] : ['hotel','accommodation'])])].join(', '),
+        () => `${baseTokens.join(', ')}, ${pick(rng, lang==='no' ? ['reise','elveutsikt','helgetur'] : ['travel','riverside','city-break'])}`,
+      ];
+      const template = style==='airbnb' ? pick(rng,tAirbnb) : style==='booking' ? pick(rng,tBooking) : pick(rng,tSEO);
+      let out = template();
+      const variability = Number($('#variability').value ?? 2);
+      if (variability>1 && style!=='seo') {
+        const extra = pick(rng, lang==='no' ? ['naturlige materialer','store vindusflater','dempa fargebruk','ryddig uttrykk'] : ['natural materials','large windows','muted palette','tidy look']);
+        out = out.replace(/\.$/, '');
+        out += variability>2 ? ` · ${extra}.` : ` ${joiner.trim()} ${extra}.`;
+      }
+      return out.replace(/\s+/g,' ').trim();
+    }
+
+    // ---------- State ----------
+    const state = {
+      files: [], // {id, name, url, file?, tokens?}
+      langs: ['en','no'],
+      style: 'airbnb',
+    };
+
+    // ---------- DOM refs ----------
+    const fileInput = $('#fileInput');
+    const addFilesBtn = $('#addFilesBtn');
+    const addMockBtn = $('#addMockBtn');
+    const gallery = $('#gallery');
+    const emptyState = $('#emptyState');
+    const generateBtn = $('#generateBtn');
+    const resultsTable = $('#resultsTable');
+    const tbody = $('#tbody');
+    const noResults = $('#noResults');
+    const styleSelect = $('#styleSelect');
+    const selectedLangsLabel = $('#selectedLangs');
+    const yearEl = $('#year');
+    const visionModeSel = $('#visionMode');
+    yearEl.textContent = new Date().getFullYear();
+
+    // ---------- Handlers ----------
+    addFilesBtn.onclick = () => fileInput.click();
+    fileInput.onchange = () => {
+      const list = Array.from(fileInput.files || []);
+      const next = list.map((f,i)=> ({
+        id: Date.now() + '-' + i,
+        name: f.name,
+        url: URL.createObjectURL(f),
+        file: f,
+      }));
+      state.files.push(...next);
+      renderGallery();
+    };
+
+    addMockBtn.onclick = () => {
+      const samples = ['room-101-king-1.jpg','sauna-lounge-2.jpg','breakfast-buffet-3.jpg','balcony-river-view-4.jpg'];
+      const next = samples.map((n,i)=> ({
+        id: Date.now() + '-' + i,
+        name: n,
+        url: 'https://picsum.photos/seed/' + encodeURIComponent(n) + '/320/200',
+      }));
+      state.files.push(...next);
+      renderGallery();
+    };
+
+    styleSelect.onchange = () => { state.style = styleSelect.value; };
+
+    // listen for language checkbox updates
+    (function initLangs(){
+      const cbs = Array.from(document.querySelectorAll('input[data-lang]'));
+      cbs.forEach(cb => cb.addEventListener('change', () => {
+        const langs = cbs.filter(x => x.checked).map(x => x.getAttribute('data-lang'));
+        state.langs = langs;
+        selectedLangsLabel.textContent = 'Selected: ' + langs.map(c=>({en:'English',no:'Norsk',de:'Deutsch',fr:'Français',sv:'Svenska'}[c]||c)).join(', ');
+      }));
+    })();
+
+    async function detectTokensForFile(f){
+      const mode = visionModeSel.value;
+      if (mode === 'server') {
+        try {
+          // if file exists (local upload), convert to base64, else send URL
+          const payload = {};
+          if (f.file) {
+            if (f.file.size > 2500000) {
+              alert('One image is large (>2.5MB). Resize it for best results on free tiers.');
+            }
+            payload.fileBase64 = await fileToBase64(f.file);
+          } else {
+            payload.url = f.url;
+          }
+          const res = await fetch('/api/vision', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const json = await res.json();
+          if (Array.isArray(json.tokens) && json.tokens.length) return json.tokens;
+          return fakeDetect(f.name || '');
+        } catch (e) {
+          console.warn('Vision failed, falling back to filename mock:', e);
+          return fakeDetect(f.name || '');
+        }
+      }
+      return fakeDetect(f.name || '');
+    }
+
+    generateBtn.onclick = async () => {
+      if (!state.files.length) { alert('Add some images first.'); return; }
+      const rows = [];
+      for (const f of state.files) {
+        const tokens = await detectTokensForFile(f);
+        const captions = {};
+        state.langs.forEach(lng => {
+          captions[lng] = mockCaption(state.style, lng, tokens, `${f.id}|${f.name}`);
+        });
+        rows.push({ ...f, tokens, captions });
+        await sleep(10);
+      }
+      renderResults(rows);
+    };
+
+    // ---------- Renderers ----------
+    function renderGallery() {
+      gallery.innerHTML = '';
+      if (!state.files.length) { emptyState.style.display='block'; return; }
+      emptyState.style.display='none';
+      state.files.forEach(f => {
+        const div = document.createElement('div');
+        div.className = 'thumb';
+        div.innerHTML = `
+          <img src="${f.url}" alt="${f.name}">
+          <div class="name" title="${f.name}">${f.name}</div>
+        `;
+        gallery.appendChild(div);
+      });
+    }
+
+    function renderResults(rows) {
+      noResults.style.display = 'none';
+      resultsTable.style.display = 'table';
+      tbody.innerHTML = '';
+      const header = $('#thLangs');
+      header.innerHTML = state.langs.map(l => `Caption (${l.toUpperCase()})`).join(' / ');
+
+      rows.forEach(r => {
+        const tr = document.createElement('tr');
+        const imgTd = document.createElement('td');
+        imgTd.innerHTML = `<img src="${r.url}" alt="" style="width:110px; height:80px; object-fit:cover; border:1px solid var(--border); border-radius:8px;" />`;
+
+        const nameTd = document.createElement('td');
+        nameTd.innerHTML = `<div style="font-weight:600; max-width:220px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${r.name}">${r.name}</div>
+          <div class="muted">Detected: ${r.tokens.join(', ')}</div>`;
+
+        const capsTd = document.createElement('td');
+        capsTd.style.minWidth = '300px';
+        state.langs.forEach(l => {
+          const ta = document.createElement('textarea');
+          ta.value = r.captions[l] || '';
+          ta.oninput = (e) => { r.captions[l] = e.target.value; };
+          ta.style.marginBottom = '8px';
+          capsTd.appendChild(ta);
+        });
+
+        const actTd = document.createElement('td');
+        const regenBtn = document.createElement('button');
+        regenBtn.className = 'btn';
+        regenBtn.textContent = 'Regenerate';
+        regenBtn.onclick = async () => {
+          const tokens = await detectTokensForFile(r);
+          state.langs.forEach(l => {
+            r.captions[l] = mockCaption(state.style, l, r.tokens, `${r.id}|${r.name}#${Math.random()}`);
+          });
+          renderResults(rows);
+        };
+        actTd.appendChild(regenBtn);
+
+        tr.appendChild(imgTd); tr.appendChild(nameTd); tr.appendChild(capsTd); tr.appendChild(actTd);
+        tbody.appendChild(tr);
+      });
+
+      // export buttons
+      $('#exportCSV').onclick = () => {
+        const headers = ['filename', ...state.langs.map(l => `caption_${l}`)];
+        const lines = [headers.join(',')];
+        rows.forEach(r => {
+          const cols = [r.name, ...state.langs.map(l => JSON.stringify(r.captions[l] || ''))];
+          lines.push(cols.join(','));
+        });
+        download('captions.csv', lines.join('\n'));
+      };
+      $('#exportJSON').onclick = () => {
+        const out = rows.map(r => ({ filename: r.name, captions: r.captions }));
+        download('captions.json', JSON.stringify(out, null, 2));
+      };
+    }
+
+    document.getElementById('year').textContent = new Date().getFullYear();
+  </script>
+</body>
+</html>
